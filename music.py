@@ -1,6 +1,6 @@
-"""Walk soundtracks: the Spotify songs that played during each walk, from the MusicDashboard project.
+"""Walk soundtracks: the Spotify songs that played during each walk, from the Playlist Provenance project (formerly MusicDashboard).
 
-MusicDashboard (a separate project) keeps the listening history in its data folder: the Spotify privacy
+Playlist Provenance (a separate project, formerly MusicDashboard) keeps the listening history in its data folder: the Spotify privacy
 export (data/export/Streaming_History_Audio_*.json, each play with the moment it ended and how long it
 played) and, for plays since the export, the live sync (recently_played.jsonl, each play with the moment
 it ended). This module only reads those files; it never changes them and never calls Spotify.
@@ -14,7 +14,7 @@ Writes docs/data/music.js (window.GW_MUSIC). Each song is listed once and walks 
      "walks": {walk_id: {"share": fraction of the walk with music, "list": [[song number, mile], ...]}}}
 Cover id is the end of an i.scdn.co image address; the dashboard links every song and cover to Spotify.
 
-The data folder is MUSIC_DATA in .env, or by default the MusicDashboard folder next to this one. If it
+The data folder is MUSIC_DATA in .env, or by default the playlist-provenance folder next to this one. If it
 isn't there, music.js is left as it is and the dashboard simply shows no soundtracks.
 """
 
@@ -32,7 +32,7 @@ COVER_PREFIX = "https://i.scdn.co/image/"
 
 
 def music_dir(root):
-    return Path(os.environ.get("MUSIC_DATA") or Path(root).parent / "MusicDashboard" / "data")
+    return Path(os.environ.get("MUSIC_DATA") or Path(root).parent / "playlist-provenance" / "data")
 
 
 def parse_time(text):
@@ -64,7 +64,7 @@ def load_plays(folder):
 
 
 def load_covers(folder):
-    """Each track's cover image id, from MusicDashboard's history (album of each track) and art cache."""
+    """Each track's cover image id, from Playlist Provenance's history (album of each track) and art cache."""
     art_file = folder / "art.json"
     art = json.loads(art_file.read_text(encoding="utf-8")) if art_file.exists() else {}
     seen = {}

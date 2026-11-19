@@ -40,7 +40,7 @@ original to the Recycle Bin.
    Google My Maps, and the site data `docs/data/workouts.js` (`window.GW_DATA`) and `routes.js`
    (`window.GW_ROUTES`).
 4. `music.py`: walk soundtracks.
-   - It reads the MusicDashboard project's `data/` folder (`MUSIC_DATA` in `.env`, default `../MusicDashboard/data`), read-only and with no network:
+   - It reads the Playlist Provenance project's (formerly MusicDashboard) `data/` folder (`MUSIC_DATA` in `.env`, default `../playlist-provenance/data`), read-only and with no network:
      - the Spotify export's `Streaming_History_Audio_*.json` (end time + `ms_played`)
      - live plays newer than the export from `recently_played.jsonl` (`played_at` is the end time)
      - covers via `history.jsonl` album URIs and `art.json`
