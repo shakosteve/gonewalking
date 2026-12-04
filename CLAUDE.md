@@ -17,6 +17,7 @@ python gonewalking.py sync       # download new stats + TCX tracks (needs MMF_AU
 python gonewalking.py process    # rebuild everything derived from local downloads; offline (--force: redo all tracks)
 python gonewalking.py places     # process + fetch missing OpenStreetMap lookups, list walks with no place name
 python gonewalking.py photos     # match photo_drop/ photos to walks and publish (--review, --sheets)
+python gonewalking.py token      # test MMF_AUTH_TOKEN; --new / --expires DATE record a renewal in .env
 python scheduled_sync.py --dry-run   # the unattended Task Scheduler run (sync.bat), report printed not sent
 python -m http.server 8000 -d docs   # view the dashboard locally
 ```

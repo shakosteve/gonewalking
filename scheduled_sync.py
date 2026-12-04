@@ -22,7 +22,7 @@ you're signed in) and/or an e-mail. Optional settings in .env:
 The report says whether it worked, lists new walks (and older walks with new photos) with their
 stats and share links, says whether they were published (or gives the git commands to publish them),
 and says when the MapMyFitness token expires
-(from MMF_TOKEN_EXPIRES=YYYY-MM-DD, or "expires YYYY-MM-DD" in .env), with the steps to renew it once
+(from MMF_TOKEN_EXPIRES=YYYY-MM-DD in .env), with the steps to renew it once
 it's within 14 days of expiring or has been rejected.
 
     python scheduled_sync.py            run it
@@ -46,6 +46,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape, quoteattr
 
 import exports
+import gonewalking
 import photos
 import previews
 
@@ -71,14 +72,7 @@ def load_env():
 
 
 def token_expiry():
-    text = os.environ.get("MMF_TOKEN_EXPIRES") or ""
-    if not text and ENV.exists():
-        m = re.search(r"expires\s+(\d{4}-\d{2}-\d{2})", ENV.read_text(encoding="utf-8"), re.I)
-        text = m.group(1) if m else ""
-    try:
-        return date.fromisoformat(text.strip()) if text.strip() else None
-    except ValueError:
-        return None
+    return gonewalking.token_expiry()
 
 
 def known_walks():
@@ -168,11 +162,10 @@ def commit_message(new, photo_walks):
 
 TOKEN_STEPS = [
     "Log in at https://www.mapmyfitness.com and open DevTools (F12).",
-    "Application > Cookies > https://www.mapmyfitness.com: copy the value of auth-token.",
-    "In C:\\code\\GoneWalking\\.env, paste it after MMF_AUTH_TOKEN=",
-    "Copy the date from the auth-token-expiry cookie into .env's \"This token expires YYYY-MM-DD\" line, "
-    "so these reports know the new date.",
-    "Check it works: python gonewalking.py stats",
+    "Application > Cookies > https://www.mapmyfitness.com: find auth-token and auth-token-expiry.",
+    "In C:\\code\\GoneWalking, run: python gonewalking.py token --new",
+    "Paste the auth-token value, then the auth-token-expiry date, when it asks. It tests the token "
+    "and saves both to .env, which also resets this warning to count down to the new date.",
 ]
 MAX_PICTURES = 10   # walks beyond this many in one report get no embedded picture
 
@@ -351,7 +344,7 @@ def build_report(new, steps, failures, log_path, photo_walks=(), published=None,
                                       "(the full log says what git reported):", published[2])
 
     if expiry is None:
-        r["token"] = "Expiry date unknown: add \"This token expires YYYY-MM-DD\" to .env."
+        r["token"] = "Expiry date unknown: run python gonewalking.py token --expires YYYY-MM-DD"
     elif days_left < 0:
         r["token"] = f"Expired on {expiry:%B} {expiry.day}, {expiry.year} ({-days_left} days ago)."
     else:

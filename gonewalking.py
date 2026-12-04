@@ -7,6 +7,9 @@ Usage:
     python gonewalking.py process           # rebuild tracks, clean stats CSV, KML and share pages from downloads
     python gonewalking.py places            # look up park/city for new walks, list unnamed spots
     python gonewalking.py photos            # match photos (PHOTOS_DIR in .env) to walks, publish albums
+    python gonewalking.py token             # test the login token and show when it expires
+    python gonewalking.py token --new       # paste a renewed token and its expiry date into .env
+    python gonewalking.py token --expires 2027-01-28   # just record the token's expiry date
 
 Authentication comes from MMF_AUTH_TOKEN in .env (the "auth-token" cookie from
 a logged-in browser session on mapmyfitness.com).
@@ -19,8 +22,10 @@ import os
 import re
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
+from urllib.parse import unquote
 
 import requests
 
@@ -41,6 +46,7 @@ PLACE_LINKS = ROOT / "place_links.csv"
 PHOTO_OVERRIDES = ROOT / "photo_overrides.csv"
 PHOTO_CONTENT = ROOT / "photo_content.csv"
 SITE_DIR = ROOT / "docs"
+ENV_FILE = ROOT / ".env"
 STATS_CSV = DATA_DIR / "workouts.csv"
 MANIFEST = DATA_DIR / "manifest.json"
 
@@ -69,14 +75,124 @@ def load_env(path=ROOT / ".env"):
         os.environ.setdefault(key.strip(), value.strip())
 
 
-def make_session():
-    token = os.environ.get("MMF_AUTH_TOKEN")
+def make_session(token=None):
+    token = token or os.environ.get("MMF_AUTH_TOKEN")
     if not token:
         sys.exit("MMF_AUTH_TOKEN is not set. Add it to .env (see README).")
     session = requests.Session()
     session.headers["User-Agent"] = USER_AGENT
     session.cookies.set("auth-token", token, domain=".mapmyfitness.com")
     return session
+
+
+def token_expiry():
+    """The token's expiry date from MMF_TOKEN_EXPIRES in .env (after load_env), or None if it isn't
+    recorded. MapMyFitness itself never says."""
+    text = os.environ.get("MMF_TOKEN_EXPIRES") or ""
+    try:
+        return date.fromisoformat(text.strip()) if text.strip() else None
+    except ValueError:
+        return None
+
+
+def parse_expiry(text):
+    """A date from what the person pasted: 2027-01-28, DevTools' 2027-01-28T18:04:11.000Z, the
+    auth-token-expiry cookie's value (a date, possibly %-encoded) or a Unix timestamp."""
+    text = unquote(text.strip().strip('"'))
+    m = re.match(r"\d{4}-\d{2}-\d{2}", text)
+    if m:
+        return date.fromisoformat(m.group(0))
+    if text.isdigit():
+        seconds = int(text) / (1000 if len(text) > 11 else 1)
+        return datetime.fromtimestamp(seconds, timezone.utc).date()
+    try:
+        return parsedate_to_datetime(text).date()
+    except (TypeError, ValueError):
+        raise ValueError(f"Couldn't read a date from {text!r}; type it as YYYY-MM-DD.")
+
+
+def token_works(token):
+    """True if MapMyFitness accepts the token, False if it sends us to the login page."""
+    with make_session(token).get(CSV_URL, timeout=60, stream=True) as resp:
+        if "/auth/login" in resp.url:
+            return False
+        resp.raise_for_status()
+        return True
+
+
+def update_env(token=None, expires=None, path=ENV_FILE):
+    """Write a new token and/or expiry date into .env, keeping everything else as it was."""
+    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    lines = text.splitlines(keepends=True)
+    newline = "\r\n" if "\r\n" in text else "\n"
+    if lines and not lines[-1].endswith("\n"):
+        lines[-1] += newline
+    wanted = {k: v for k, v in (("MMF_AUTH_TOKEN", token), ("MMF_TOKEN_EXPIRES", expires)) if v}
+    token_line = None
+    for i, line in enumerate(lines):
+        body = line.rstrip("\r\n")
+        key = body.split("=", 1)[0].strip() if "=" in body and not body.lstrip().startswith("#") else None
+        if key == "MMF_AUTH_TOKEN":
+            token_line = i
+        if key in wanted:
+            lines[i] = f"{key}={wanted.pop(key)}{line[len(body):]}"
+    for key, value in wanted.items():
+        # A new expiry line goes just below the token, where it's easy to find.
+        at = token_line + 1 if key == "MMF_TOKEN_EXPIRES" and token_line is not None else len(lines)
+        lines.insert(at, f"{key}={value}{newline}")
+    tmp = path.with_name(path.name + ".part")
+    tmp.write_text("".join(lines), encoding="utf-8", newline="")
+    tmp.replace(path)
+
+
+def describe_expiry(expiry):
+    if expiry is None:
+        return "Expiry date not recorded: run python gonewalking.py token --expires YYYY-MM-DD"
+    days = (expiry - date.today()).days
+    when = f"{expiry:%B} {expiry.day}, {expiry.year}"
+    if days < 0:
+        return f"Expired on {when} ({-days} days ago)."
+    return f"Expires {when}, in {days} day{'s' if days != 1 else ''}."
+
+
+def token_command(new=False, expires=None):
+    """Check the login token, or record a renewed one and its expiry date, so the scheduled
+    report's "token expires soon" warning starts counting from the new date."""
+    load_env()
+    token = os.environ.get("MMF_AUTH_TOKEN")
+    if new:
+        print("In your browser: log in at https://www.mapmyfitness.com, press F12, then Application >\n"
+              "Cookies > https://www.mapmyfitness.com.")
+        pasted = input("Paste the value of auth-token (Enter keeps the current one): ").strip().strip('"')
+        token = pasted or token
+        if not expires:
+            expires = input("Paste the value or Expires date of auth-token-expiry: ").strip() or None
+    if not token:
+        sys.exit("MMF_AUTH_TOKEN is not set. Run: python gonewalking.py token --new")
+    try:
+        expiry = parse_expiry(expires) if expires else None
+    except ValueError as exc:
+        sys.exit(str(exc))
+
+    print("Testing the token with MapMyFitness...")
+    try:
+        ok = token_works(token)
+    except requests.RequestException as exc:
+        sys.exit(f"Couldn't reach MapMyFitness to test the token ({exc}). Nothing was changed.")
+    if not ok:
+        sys.exit("MapMyFitness rejected this token (it sent us to the login page). Nothing was changed.")
+    print("The token works.")
+
+    changed_token = token != os.environ.get("MMF_AUTH_TOKEN")
+    if changed_token or expiry:
+        update_env(token if changed_token else None, expiry.isoformat() if expiry else None)
+        saved = [s for s, on in (("the new token", changed_token), ("the expiry date", expiry)) if on]
+        print(f"Saved {' and '.join(saved)} to .env.")
+    elif new:
+        print("Nothing changed in .env.")
+    print(describe_expiry(expiry or token_expiry()))
+    if changed_token and not expiry:
+        print("Remember to record the new token's expiry date: python gonewalking.py token --expires YYYY-MM-DD")
 
 
 def fetch(session, url, retries=4):
@@ -232,8 +348,14 @@ def main():
     photos_cmd.add_argument("folders", nargs="*", help="photo folders or files (default: PHOTOS_DIR in .env)")
     photos_cmd.add_argument("--sheets", action="store_true", help="also make contact sheets of photos whose content isn't checked yet")
     photos_cmd.add_argument("--review", action="store_true", help="also write data/photo_review.html, to approve or reject photos")
+    token_cmd = sub.add_parser("token", help="test the login token and show or record when it expires")
+    token_cmd.add_argument("--new", action="store_true", help="paste a renewed token and its expiry date into .env")
+    token_cmd.add_argument("--expires", metavar="DATE", help="record the token's expiry date (YYYY-MM-DD)")
     args = parser.parse_args()
 
+    if args.command == "token":
+        token_command(new=args.new, expires=args.expires)
+        return
     if args.command == "process":
         process(force=args.force)
         return

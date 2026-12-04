@@ -23,6 +23,18 @@ To get the token: log in at https://www.mapmyfitness.com, open DevTools (F12) â†
 `auth-token`. The `auth-token-expiry` cookie shows when it expires (about 60 days); when it
 does, the tool stops with a message telling you to refresh it.
 
+MapMyFitness doesn't tell the tool when the token expires, so the scheduled run's "token expires
+soon" warning goes by the date recorded in `.env`. When you renew the token, record the new date
+too, or the warning keeps counting down to the old one:
+
+```
+python gonewalking.py token --new                  # paste the new auth-token and its expiry date
+python gonewalking.py token --expires 2027-01-28   # or just record the date
+python gonewalking.py token                        # test the token and show when it expires
+```
+
+Each one tests the token with MapMyFitness first and changes nothing if it's rejected.
+
 ### Keeping `data/` in OneDrive
 
 `data/` isn't in git, and parts of it are hard or impossible to recreate: the raw GPS downloads
@@ -112,7 +124,7 @@ missed** (task properties â†’ Settings).
 Optional settings in `.env`:
 
 ```
-MMF_TOKEN_EXPIRES=2026-12-13        # the token's expiry date, for the warning
+MMF_TOKEN_EXPIRES=2026-12-13        # the token's expiry date, for the warning (python gonewalking.py token sets it)
 AUTO_PUBLISH=on                     # commit and push new walks and photos (default off)
 REPORT_ON=always                    # or "failure" to hear only about problems (and expiry)
 WINDOWS_NOTIFY=off                  # no notification
